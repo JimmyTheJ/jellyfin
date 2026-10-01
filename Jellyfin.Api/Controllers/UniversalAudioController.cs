@@ -85,6 +85,7 @@ public class UniversalAudioController : BaseJellyfinApiController
     /// <param name="enableRemoteMedia">Optional. Whether to enable remote media.</param>
     /// <param name="enableAudioVbrEncoding">Optional. Whether to enable Audio Encoding.</param>
     /// <param name="enableRedirection">Whether to enable redirection. Defaults to true.</param>
+    /// <param name="audioCompression">Optional. Dynamic range compression applied while audio is encoded.</param>
     /// <response code="200">Audio stream returned.</response>
     /// <response code="302">Redirected to remote audio stream.</response>
     /// <response code="404">Item not found.</response>
@@ -114,7 +115,8 @@ public class UniversalAudioController : BaseJellyfinApiController
         [FromQuery] int? maxAudioBitDepth,
         [FromQuery] bool? enableRemoteMedia,
         [FromQuery] bool enableAudioVbrEncoding = true,
-        [FromQuery] bool enableRedirection = true)
+        [FromQuery] bool enableRedirection = true,
+        [FromQuery] AudioCompressionMode audioCompression = AudioCompressionMode.None)
     {
         userId = RequestHelpers.GetUserId(User, userId);
         var user = userId.IsNullOrEmpty()
@@ -161,7 +163,8 @@ public class UniversalAudioController : BaseJellyfinApiController
                 true,
                 true,
                 false,
-                Request.HttpContext.GetNormalizedRemoteIP());
+                Request.HttpContext.GetNormalizedRemoteIP(),
+                audioCompression);
         }
 
         _mediaInfoHelper.SortMediaSources(info, maxStreamingBitrate, item.Id);
@@ -222,7 +225,8 @@ public class UniversalAudioController : BaseJellyfinApiController
                 Context = EncodingContext.Static,
                 StreamOptions = new Dictionary<string, string>(),
                 EnableAdaptiveBitrateStreaming = false,
-                EnableAudioVbrEncoding = enableAudioVbrEncoding
+                EnableAudioVbrEncoding = enableAudioVbrEncoding,
+                AudioCompression = audioCompression
             };
 
             return await _dynamicHlsHelper.GetMasterHlsPlaylist(TranscodingJobType.Hls, dynamicHlsRequestDto, true)
@@ -250,7 +254,9 @@ public class UniversalAudioController : BaseJellyfinApiController
             StartTimeTicks = startTimeTicks,
             SubtitleMethod = SubtitleDeliveryMethod.Embed,
             TranscodeReasons = mediaSource.TranscodeReasons == 0 ? null : mediaSource.TranscodeReasons.ToString(),
-            Context = EncodingContext.Static
+            Context = EncodingContext.Static,
+            EnableAudioVbrEncoding = enableAudioVbrEncoding,
+            AudioCompression = audioCompression
         };
 
         return await _audioHelper.GetAudioStream(TranscodingJobType.Progressive, audioStreamingDto).ConfigureAwait(false);

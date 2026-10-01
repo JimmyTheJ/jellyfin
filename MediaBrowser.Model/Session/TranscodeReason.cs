@@ -44,5 +44,9 @@ namespace MediaBrowser.Model.Session
         UnknownVideoStreamInfo = 1 << 21,
         UnknownAudioStreamInfo = 1 << 22,
         DirectPlayError = 1 << 23,
+
+        // Audio is re-encoded so dynamic range compression can be applied.
+        // Excluded from DirectStreamReasons: a static remux would skip the filter.
+        AudioDynamicRangeCompression = 1 << 28,
     }
 }

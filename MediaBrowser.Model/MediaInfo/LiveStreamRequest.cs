@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using MediaBrowser.Model.Dlna;
+using MediaBrowser.Model.Session;
 
 namespace MediaBrowser.Model.MediaInfo
 {
@@ -42,6 +43,8 @@ namespace MediaBrowser.Model.MediaInfo
         public bool EnableDirectStream { get; set; }
 
         public bool AlwaysBurnInSubtitleWhenTranscoding { get; set; }
+
+        public AudioCompressionMode AudioCompression { get; set; }
 
         public IReadOnlyList<MediaProtocol> DirectPlayProtocols { get; set; }
     }

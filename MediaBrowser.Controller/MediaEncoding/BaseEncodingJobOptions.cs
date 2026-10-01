@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using MediaBrowser.Model.Dlna;
+using MediaBrowser.Model.Session;
 
 namespace MediaBrowser.Controller.MediaEncoding
 {
@@ -198,6 +199,11 @@ namespace MediaBrowser.Controller.MediaEncoding
         public bool EnableAudioVbrEncoding { get; set; }
 
         public bool AlwaysBurnInSubtitleWhenTranscoding { get; set; }
+
+        /// <summary>
+        /// Gets or sets the dynamic range compression applied when audio is encoded.
+        /// </summary>
+        public AudioCompressionMode AudioCompression { get; set; }
 
         public string GetOption(string qualifier, string name)
         {

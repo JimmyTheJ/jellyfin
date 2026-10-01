@@ -14,6 +14,7 @@ using MediaBrowser.Controller.Devices;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.MediaInfo;
+using MediaBrowser.Model.Session;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -211,7 +212,8 @@ public class MediaInfoController : BaseJellyfinApiController
                     allowVideoStreamCopy.Value,
                     allowAudioStreamCopy.Value,
                     playbackInfoDto?.AlwaysBurnInSubtitleWhenTranscoding ?? false,
-                    Request.HttpContext.GetNormalizedRemoteIP());
+                    Request.HttpContext.GetNormalizedRemoteIP(),
+                    playbackInfoDto?.AudioCompression ?? AudioCompressionMode.None);
             }
 
             _mediaInfoHelper.SortMediaSources(info, maxStreamingBitrate, item.Id);
@@ -239,7 +241,8 @@ public class MediaInfoController : BaseJellyfinApiController
                         SubtitleStreamIndex = subtitleStreamIndex,
                         UserId = userId ?? Guid.Empty,
                         OpenToken = mediaSource.OpenToken,
-                        AlwaysBurnInSubtitleWhenTranscoding = playbackInfoDto?.AlwaysBurnInSubtitleWhenTranscoding ?? false
+                        AlwaysBurnInSubtitleWhenTranscoding = playbackInfoDto?.AlwaysBurnInSubtitleWhenTranscoding ?? false,
+                        AudioCompression = playbackInfoDto?.AudioCompression ?? AudioCompressionMode.None
                     }).ConfigureAwait(false);
 
                 info.MediaSources = new[] { openStreamResult.MediaSource };
@@ -301,7 +304,8 @@ public class MediaInfoController : BaseJellyfinApiController
             EnableDirectPlay = enableDirectPlay ?? openLiveStreamDto?.EnableDirectPlay ?? true,
             EnableDirectStream = enableDirectStream ?? openLiveStreamDto?.EnableDirectStream ?? true,
             DirectPlayProtocols = openLiveStreamDto?.DirectPlayProtocols ?? new[] { MediaProtocol.Http },
-            AlwaysBurnInSubtitleWhenTranscoding = alwaysBurnInSubtitleWhenTranscoding ?? openLiveStreamDto?.AlwaysBurnInSubtitleWhenTranscoding ?? false
+            AlwaysBurnInSubtitleWhenTranscoding = alwaysBurnInSubtitleWhenTranscoding ?? openLiveStreamDto?.AlwaysBurnInSubtitleWhenTranscoding ?? false,
+            AudioCompression = openLiveStreamDto?.AudioCompression ?? AudioCompressionMode.None
         };
         return await _mediaInfoHelper.OpenMediaSource(HttpContext, request).ConfigureAwait(false);
     }

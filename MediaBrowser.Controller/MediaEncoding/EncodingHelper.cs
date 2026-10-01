@@ -2656,6 +2656,11 @@ namespace MediaBrowser.Controller.MediaEncoding
                 reasons |= TranscodeReason.AudioBitDepthNotSupported;
             }
 
+            if (request.AudioCompression == AudioCompressionMode.Night)
+            {
+                reasons |= TranscodeReason.AudioDynamicRangeCompression;
+            }
+
             // Source and target codecs must match
             if (string.IsNullOrEmpty(audioStream.Codec)
                 || !supportedAudioCodecs.Contains(audioStream.Codec, StringComparison.OrdinalIgnoreCase))
@@ -2934,6 +2939,12 @@ namespace MediaBrowser.Controller.MediaEncoding
                 {
                     filters.Add("volume=" + encodingOptions.DownMixAudioBoost.ToString(CultureInfo.InvariantCulture));
                 }
+            }
+
+            var compressionFilter = AudioCompressionFilter.GetFilter(state.BaseRequest.AudioCompression);
+            if (compressionFilter is not null)
+            {
+                filters.Add(compressionFilter);
             }
 
             var isCopyingTimestamps = state.CopyTimestamps || state.TranscodingType != TranscodingJobType.Progressive;

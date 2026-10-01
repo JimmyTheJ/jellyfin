@@ -277,6 +277,11 @@ public class StreamInfo
     public bool AlwaysBurnInSubtitleWhenTranscoding { get; set; }
 
     /// <summary>
+    /// Gets or sets the dynamic range compression applied when audio is encoded.
+    /// </summary>
+    public AudioCompressionMode AudioCompression { get; set; }
+
+    /// <summary>
     /// Gets a value indicating whether the stream is direct.
     /// </summary>
     public bool IsDirectStream => MediaSource?.VideoType is not (VideoType.Dvd or VideoType.BluRay)
@@ -1091,6 +1096,12 @@ public class StreamInfo
 
             sb.Append("&EnableAudioVbrEncoding=");
             sb.Append(EnableAudioVbrEncoding.ToString(CultureInfo.InvariantCulture).ToLowerInvariant());
+
+            if (AudioCompression != AudioCompressionMode.None)
+            {
+                sb.Append("&AudioCompression=");
+                sb.Append(AudioCompression.ToString());
+            }
         }
 
         var etag = MediaSource?.ETag;

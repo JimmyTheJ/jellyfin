@@ -84,17 +84,21 @@ namespace MediaBrowser.Model.Dlna
                 MediaSource = item,
                 RunTimeTicks = item.RunTimeTicks,
                 Context = options.Context,
-                DeviceProfile = options.Profile
+                DeviceProfile = options.Profile,
+                AudioCompression = options.AudioCompression
             };
 
-            if (options.ForceDirectPlay)
+            // Compression has to decode the audio, so a static direct play or remux cannot satisfy it.
+            var compressAudio = options.AudioCompression == AudioCompressionMode.Night;
+
+            if (!compressAudio && options.ForceDirectPlay)
             {
                 playlistItem.PlayMethod = PlayMethod.DirectPlay;
                 playlistItem.Container = NormalizeMediaSourceFormatIntoSingleContainer(item.Container, options.Profile, DlnaProfileType.Audio);
                 return playlistItem;
             }
 
-            if (options.ForceDirectStream)
+            if (!compressAudio && options.ForceDirectStream)
             {
                 playlistItem.PlayMethod = PlayMethod.DirectStream;
                 playlistItem.Container = NormalizeMediaSourceFormatIntoSingleContainer(item.Container, options.Profile, DlnaProfileType.Audio);
@@ -110,7 +114,7 @@ namespace MediaBrowser.Model.Dlna
             var directPlayMethod = directPlayInfo.PlayMethod;
             var transcodeReasons = directPlayInfo.TranscodeReasons;
 
-            if (directPlayMethod is PlayMethod.DirectPlay)
+            if (!compressAudio && directPlayMethod is PlayMethod.DirectPlay)
             {
                 var audioFailureReasons = GetCompatibilityAudioCodec(options, item, item.Container, audioStream, null, false, false);
                 transcodeReasons |= audioFailureReasons;
@@ -124,7 +128,7 @@ namespace MediaBrowser.Model.Dlna
                 }
             }
 
-            if (directPlayMethod is PlayMethod.DirectStream)
+            if (!compressAudio && directPlayMethod is PlayMethod.DirectStream)
             {
                 var remuxContainer = item.TranscodingContainer ?? "ts";
                 string[] supportedHlsContainers = ["ts", "mp4"];
@@ -218,6 +222,11 @@ namespace MediaBrowser.Model.Dlna
                 {
                     playlistItem.AudioCodecs = [transcodingProfile.AudioCodec];
                 }
+            }
+
+            if (compressAudio)
+            {
+                transcodeReasons |= TranscodeReason.AudioDynamicRangeCompression;
             }
 
             playlistItem.TranscodeReasons = transcodeReasons;
@@ -658,7 +667,8 @@ namespace MediaBrowser.Model.Dlna
                 Context = options.Context,
                 DeviceProfile = options.Profile,
                 SubtitleStreamIndex = options.SubtitleStreamIndex ?? GetDefaultSubtitleStreamIndex(item, options.Profile.SubtitleProfiles),
-                AlwaysBurnInSubtitleWhenTranscoding = options.AlwaysBurnInSubtitleWhenTranscoding
+                AlwaysBurnInSubtitleWhenTranscoding = options.AlwaysBurnInSubtitleWhenTranscoding,
+                AudioCompression = options.AudioCompression
             };
 
             var subtitleStream = playlistItem.SubtitleStreamIndex.HasValue ? item.GetMediaStream(MediaStreamType.Subtitle, playlistItem.SubtitleStreamIndex.Value) : null;
@@ -731,6 +741,14 @@ namespace MediaBrowser.Model.Dlna
             if (bitrateLimitExceeded)
             {
                 transcodeReasons = TranscodeReason.ContainerBitrateExceedsLimit;
+            }
+
+            if (options.AudioCompression == AudioCompressionMode.Night)
+            {
+                // A static direct play or remux never decodes audio, so the compressor cannot run.
+                isEligibleForDirectPlay = false;
+                isEligibleForDirectStream = false;
+                transcodeReasons |= TranscodeReason.AudioDynamicRangeCompression;
             }
 
             _logger.LogDebug(
@@ -1019,6 +1037,11 @@ namespace MediaBrowser.Model.Dlna
                 && directAudioFailures == 0;
 
             directAudioStreamSatisfied = directAudioStreamSatisfied && !playlistItem.TranscodeReasons.HasFlag(TranscodeReason.ContainerBitrateExceedsLimit);
+
+            if (options.AudioCompression == AudioCompressionMode.Night)
+            {
+                directAudioStreamSatisfied = false;
+            }
 
             var directAudioStream = directAudioStreamSatisfied ? audioStreamWithSupportedCodec : null;
 

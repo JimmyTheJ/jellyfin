@@ -10,6 +10,7 @@ using Jellyfin.Extensions.Json;
 using MediaBrowser.Model.Dlna;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.MediaInfo;
 using MediaBrowser.Model.Session;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -810,6 +811,95 @@ namespace Jellyfin.Model.Tests
                 transcodingSubProtocol);
 
             Assert.Equal(expectedMethod, result.Method);
+        }
+
+        [Fact]
+        public void GetOptimalVideoStream_NightCompression_TranscodesAudioAndCopiesVideo()
+        {
+            var builder = GetStreamBuilder();
+            var directPlay = builder.GetOptimalVideoStream(CreateCompressionMediaOptions(AudioCompressionMode.None));
+            var night = builder.GetOptimalVideoStream(CreateCompressionMediaOptions(AudioCompressionMode.Night));
+
+            Assert.NotNull(directPlay);
+            Assert.Equal(PlayMethod.DirectPlay, directPlay.PlayMethod);
+            Assert.DoesNotContain("AudioCompression=", directPlay.ToUrl("media:", "token", null), StringComparison.Ordinal);
+
+            Assert.NotNull(night);
+            Assert.Equal(PlayMethod.Transcode, night.PlayMethod);
+            Assert.False(night.IsDirectStream);
+            Assert.Contains("h264", night.VideoCodecs);
+            Assert.Equal(TranscodeReason.AudioDynamicRangeCompression, night.TranscodeReasons & TranscodeReason.AudioDynamicRangeCompression);
+            Assert.Contains("AudioCompression=Night", night.ToUrl("media:", "token", null), StringComparison.Ordinal);
+        }
+
+        private static MediaOptions CreateCompressionMediaOptions(AudioCompressionMode audioCompression)
+        {
+            var mediaSource = new MediaSourceInfo
+            {
+                Id = "media",
+                Protocol = MediaProtocol.File,
+                Container = "mp4",
+                Path = "/media/movie.mp4",
+                Bitrate = 3_000_000,
+                MediaStreams =
+                [
+                    new MediaStream
+                    {
+                        Type = MediaStreamType.Video,
+                        Index = 0,
+                        Codec = "h264",
+                        Width = 1920,
+                        Height = 1080,
+                        BitRate = 2_500_000
+                    },
+                    new MediaStream
+                    {
+                        Type = MediaStreamType.Audio,
+                        Index = 1,
+                        Codec = "aac",
+                        Channels = 2,
+                        SampleRate = 48000,
+                        BitRate = 128000
+                    }
+                ]
+            };
+
+            return new MediaOptions
+            {
+                ItemId = Guid.Parse("11D229B7-2D48-4B95-9F9B-49F6AB75E613"),
+                MediaSourceId = mediaSource.Id,
+                MediaSources = [mediaSource],
+                DeviceId = "test-device",
+                AllowAudioStreamCopy = true,
+                AllowVideoStreamCopy = true,
+                EnableDirectStream = false,
+                AudioCompression = audioCompression,
+                Profile = new DeviceProfile
+                {
+                    MaxStreamingBitrate = 120_000_000,
+                    DirectPlayProfiles =
+                    [
+                        new DirectPlayProfile
+                        {
+                            Type = DlnaProfileType.Video,
+                            Container = "mp4",
+                            VideoCodec = "h264",
+                            AudioCodec = "aac"
+                        }
+                    ],
+                    TranscodingProfiles =
+                    [
+                        new TranscodingProfile
+                        {
+                            Type = DlnaProfileType.Video,
+                            Container = "mp4",
+                            VideoCodec = "h264",
+                            AudioCodec = "aac",
+                            Protocol = MediaStreamProtocol.http
+                        }
+                    ]
+                }
+            };
         }
     }
 }

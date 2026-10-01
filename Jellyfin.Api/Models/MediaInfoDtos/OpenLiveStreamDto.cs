@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using MediaBrowser.Model.Dlna;
 using MediaBrowser.Model.MediaInfo;
+using MediaBrowser.Model.Session;
 
 namespace Jellyfin.Api.Models.MediaInfoDtos;
 
@@ -69,6 +70,11 @@ public class OpenLiveStreamDto
     /// Gets or sets a value indicating whether always burn in subtitles when transcoding.
     /// </summary>
     public bool? AlwaysBurnInSubtitleWhenTranscoding { get; set; }
+
+    /// <summary>
+    /// Gets or sets the dynamic range compression applied when audio is encoded.
+    /// </summary>
+    public AudioCompressionMode AudioCompression { get; set; }
 
     /// <summary>
     /// Gets or sets the device profile.

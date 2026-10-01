@@ -1,5 +1,6 @@
 using System;
 using MediaBrowser.Model.Dto;
+using MediaBrowser.Model.Session;
 
 namespace MediaBrowser.Model.Dlna
 {
@@ -53,6 +54,11 @@ namespace MediaBrowser.Model.Dlna
         /// Gets or sets a value indicating whether always burn in subtitles when transcoding.
         /// </summary>
         public bool AlwaysBurnInSubtitleWhenTranscoding { get; set; }
+
+        /// <summary>
+        /// Gets or sets the dynamic range compression applied when audio is encoded.
+        /// </summary>
+        public AudioCompressionMode AudioCompression { get; set; }
 
         /// <summary>
         /// Gets or sets the item id.

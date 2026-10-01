@@ -179,6 +179,7 @@ public class MediaInfoHelper
     /// <param name="allowAudioStreamCopy">Allow audio stream copy.</param>
     /// <param name="alwaysBurnInSubtitleWhenTranscoding">Always burn-in subtitle when transcoding.</param>
     /// <param name="ipAddress">Requesting IP address.</param>
+    /// <param name="audioCompression">Dynamic range compression applied while audio is encoded.</param>
     public void SetDeviceSpecificData(
         BaseItem item,
         MediaSourceInfo mediaSource,
@@ -198,7 +199,8 @@ public class MediaInfoHelper
         bool allowVideoStreamCopy,
         bool allowAudioStreamCopy,
         bool alwaysBurnInSubtitleWhenTranscoding,
-        IPAddress ipAddress)
+        IPAddress ipAddress,
+        AudioCompressionMode audioCompression = AudioCompressionMode.None)
     {
         var streamBuilder = new StreamBuilder(_mediaEncoder, _logger);
 
@@ -213,6 +215,7 @@ public class MediaInfoHelper
             AllowAudioStreamCopy = allowAudioStreamCopy,
             AllowVideoStreamCopy = allowVideoStreamCopy,
             AlwaysBurnInSubtitleWhenTranscoding = alwaysBurnInSubtitleWhenTranscoding,
+            AudioCompression = audioCompression,
         };
 
         if (string.Equals(mediaSourceId, mediaSource.Id, StringComparison.OrdinalIgnoreCase))
@@ -463,7 +466,8 @@ public class MediaInfoHelper
                 true,
                 true,
                 request.AlwaysBurnInSubtitleWhenTranscoding,
-                httpContext.GetNormalizedRemoteIP());
+                httpContext.GetNormalizedRemoteIP(),
+                request.AudioCompression);
         }
         else
         {

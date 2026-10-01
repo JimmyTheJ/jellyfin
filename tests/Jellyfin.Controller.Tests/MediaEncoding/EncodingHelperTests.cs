@@ -12,6 +12,7 @@ using MediaBrowser.Model.Dlna;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaInfo;
+using MediaBrowser.Model.Session;
 using Moq;
 using Xunit;
 
@@ -319,6 +320,91 @@ public class EncodingHelperTests
 
         Assert.DoesNotContain("-ac ", args, StringComparison.Ordinal);
         Assert.Contains("pan=stereo", args, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CanStreamCopyAudio_Night_RefusesCopy()
+    {
+        var audio = CompatibleAacStream();
+        var state = BuildCopyState(audio, AudioCompressionMode.Night);
+
+        var canCopy = CreateHelper().CanStreamCopyAudio(state, audio, ["aac"], out var reasons);
+
+        Assert.False(canCopy);
+        Assert.Equal(TranscodeReason.AudioDynamicRangeCompression, reasons);
+    }
+
+    [Fact]
+    public void CanStreamCopyAudio_None_AllowsCopy()
+    {
+        var audio = CompatibleAacStream();
+        var state = BuildCopyState(audio, AudioCompressionMode.None);
+
+        var canCopy = CreateHelper().CanStreamCopyAudio(state, audio, ["aac"], out var reasons);
+
+        Assert.True(canCopy);
+        Assert.Equal((TranscodeReason)0, reasons);
+    }
+
+    [Fact]
+    public void GetAudioFilterParam_Night_AppendsCompressionChain()
+    {
+        var state = BuildCopyState(CompatibleAacStream(), AudioCompressionMode.Night);
+
+        var args = CreateHelper().GetAudioFilterParam(state, new EncodingOptions());
+
+        Assert.Contains(AudioCompressionFilter.NightFilter, args, StringComparison.Ordinal);
+        Assert.DoesNotContain("loudnorm", args, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void GetAudioFilterParam_None_AddsNothing()
+    {
+        var state = BuildCopyState(CompatibleAacStream(), AudioCompressionMode.None);
+
+        var args = CreateHelper().GetAudioFilterParam(state, new EncodingOptions());
+
+        Assert.Equal(string.Empty, args);
+    }
+
+    [Fact]
+    public void AudioCompressionFilter_None_ReturnsNull()
+    {
+        Assert.Null(AudioCompressionFilter.GetFilter(AudioCompressionMode.None));
+        Assert.Equal(AudioCompressionFilter.NightFilter, AudioCompressionFilter.GetFilter(AudioCompressionMode.Night));
+    }
+
+    private static MediaStream CompatibleAacStream()
+    {
+        return new MediaStream
+        {
+            Index = 1,
+            Type = MediaStreamType.Audio,
+            Codec = "aac",
+            Channels = 2,
+            SampleRate = 48000,
+            BitRate = 128000
+        };
+    }
+
+    private static EncodingJobInfo BuildCopyState(MediaStream audio, AudioCompressionMode audioCompression)
+    {
+        return new EncodingJobInfo(TranscodingJobType.Progressive)
+        {
+            AudioStream = audio,
+            MediaSource = new MediaSourceInfo
+            {
+                MediaStreams = new List<MediaStream> { audio },
+                Protocol = MediaProtocol.File
+            },
+            BaseRequest = new VideoRequestDto
+            {
+                AllowAudioStreamCopy = true,
+                EnableAutoStreamCopy = true,
+                AudioCodec = "aac",
+                AudioCompression = audioCompression
+            }
+        };
     }
 
     private static EncodingJobInfo BuildAudioState(string audioCodec, int requestedSampleRate, string? outputContainer = null)
