@@ -62,33 +62,35 @@ public class AudioCompressionFilterTests
         Assert.InRange(loudestBurstDb - dialogueDb, -3, 3);
         Assert.InRange(RmsDb(output, channels, 5.5, 6.5) - dialogueDb, -3, 3);
         Assert.InRange(RmsDb(output, channels, 7.5, 8.5) - dialogueDb, -1, 1);
-        Assert.True(dialogueDb - RmsDb(input, channels, 1, 2) > 10, "Quiet dialogue must remain audible.");
-        Assert.All(output, sample => Assert.True(float.IsFinite(sample) && Math.Abs(sample) <= 0.25001f));
+        Assert.InRange(dialogueDb - RmsDb(input, channels, 1, 2), 8, 10);
+        Assert.All(output, sample => Assert.True(float.IsFinite(sample) && Math.Abs(sample) <= 0.14001f));
         Assert.True(RmsDb(output, channels, 9.5, 10) < -120, "Silence must stay silent.");
 
         // Compare a settled voiced harmonic signal with its best constant-gain fit.
         // A low residual detects waveform distortion and uncompensated filter delay.
-        var first = SampleRate * channels;
-        var last = 2 * first;
-        double cross = 0;
-        double inputPower = 0;
-        double outputPower = 0;
-        for (var i = first; i < last; i++)
+        var second = SampleRate * channels;
+        var waveformError = RelativeWaveformError(input.AsSpan(second, second), output.AsSpan(second, second));
+        Assert.True(waveformError < 0.03, "Settled dialogue waveform changed beyond the gain envelope.");
+    }
+
+    [Fact(SkipUnless = nameof(HasFfmpeg), Skip = "Set FFMPEG_PATH to run audio signal tests.")]
+    public async Task Night_PreservesDialogueDynamics_AndMusicBalance()
+    {
+        var input = new float[3 * SampleRate];
+        for (var frame = 0; frame < input.Length; frame++)
         {
-            cross += input[i] * (double)output[i];
-            inputPower += input[i] * (double)input[i];
-            outputPower += output[i] * (double)output[i];
+            var time = (double)frame / SampleRate;
+            var music = 0.01 * (Math.Sin(2 * Math.PI * 101 * time) + (0.5 * Math.Sin(2 * Math.PI * 202 * time)));
+            var dialogue = time < 1 ? 0 : (1 + (0.6 * Math.Sin(2 * Math.PI * 3 * time))) * Dialogue(time);
+            input[frame] = (float)(music + dialogue);
         }
 
-        var gain = cross / inputPower;
-        double errorPower = 0;
-        for (var i = first; i < last; i++)
-        {
-            var error = output[i] - (gain * input[i]);
-            errorPower += error * error;
-        }
-
-        Assert.True(Math.Sqrt(errorPower / outputPower) < 0.03, "Settled dialogue waveform changed beyond the gain envelope.");
+        var output = await FilterAsync(input, 1);
+        var musicGain = RmsDb(output, 1, 0.5, 1) - RmsDb(input, 1, 0.5, 1);
+        var mixedGain = RmsDb(output, 1, 1.5, 2.5) - RmsDb(input, 1, 1.5, 2.5);
+        Assert.InRange(musicGain - mixedGain, -1, 1);
+        var waveformError = RelativeWaveformError(input.AsSpan(SampleRate, SampleRate), output.AsSpan(SampleRate, SampleRate));
+        Assert.True(waveformError < 0.09, "The gain envelope should preserve the shape of dialogue over music.");
     }
 
     [Fact(SkipUnless = nameof(HasFfmpeg), Skip = "Set FFMPEG_PATH to run audio signal tests.")]
@@ -113,6 +115,29 @@ public class AudioCompressionFilterTests
             Assert.InRange(Math.Abs(surroundOutput[(frame * 6) + 2] - (monoOutput[frame] * 0.1f)), 0, 0.000001);
             Assert.Equal(0f, surroundOutput[frame * 6]);
         }
+    }
+
+    private static double RelativeWaveformError(ReadOnlySpan<float> input, ReadOnlySpan<float> output)
+    {
+        double cross = 0;
+        double inputPower = 0;
+        double outputPower = 0;
+        for (var i = 0; i < input.Length; i++)
+        {
+            cross += input[i] * (double)output[i];
+            inputPower += input[i] * (double)input[i];
+            outputPower += output[i] * (double)output[i];
+        }
+
+        var gain = cross / inputPower;
+        double errorPower = 0;
+        for (var i = 0; i < input.Length; i++)
+        {
+            var error = output[i] - (gain * input[i]);
+            errorPower += error * error;
+        }
+
+        return Math.Sqrt(errorPower / outputPower);
     }
 
     private static double Dialogue(double time)

@@ -8,12 +8,12 @@ namespace MediaBrowser.Controller.MediaEncoding
     public static class AudioCompressionFilter
     {
         /// <summary>
-        /// Night preset. Compress above -36 dBFS at 16:1, then apply +18 dB makeup to bring dialogue and sustained effects close together.
-        /// The loudest channel controls a shared RMS envelope so isolated effects cannot hide in a multichannel average.
-        /// A lookahead limiter catches brief transients at -12 dBFS without clipping; compensate its delay to preserve audio/video sync.
-        /// Keep automatic limiter makeup disabled so it does not undo the peak ceiling.
+        /// Night preset. Use a soft knee around -26 dBFS and +9.5 dB of fixed makeup to preserve the balance of quieter sounds.
+        /// The loudest channel controls a shared RMS envelope, with fast gain reduction for loud effects.
+        /// A lookahead limiter caps short peaks at about -17 dBFS, with delay compensation for audio/video sync.
+        /// Disable automatic limiter makeup to preserve that ceiling.
         /// </summary>
-        public const string NightFilter = "acompressor=threshold=0.015625:ratio=16:attack=5:release=120:makeup=8:knee=4:link=maximum:detection=rms,alimiter=limit=0.25:attack=5:release=80:level=0:latency=1";
+        public const string NightFilter = "acompressor=threshold=0.052:ratio=10:attack=1:release=70:makeup=3:knee=2:link=maximum:detection=rms,alimiter=limit=0.14:attack=5:release=45:level=0:latency=1";
 
         /// <summary>
         /// Gets the filter chain for <paramref name="mode"/>, or <c>null</c> when compression is off.
