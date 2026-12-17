@@ -130,7 +130,11 @@ namespace MediaBrowser.MediaEncoding.Attachments
                 var missingPaths = new List<string>();
                 foreach (var attachment in mediaSource.MediaAttachments)
                 {
-                    if (string.Equals(attachment.Codec, "mjpeg", StringComparison.OrdinalIgnoreCase))
+                    // FFmpeg exposes cover art as picture packets, not attachment extradata.
+                    // These images are not subtitle fonts and cannot be dumped with -dump_attachment.
+                    if (string.Equals(attachment.Codec, "mjpeg", StringComparison.OrdinalIgnoreCase)
+                        || attachment.MimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true
+                        || mediaSource.MediaStreams.Any(s => s.Index == attachment.Index && s.Type == MediaStreamType.EmbeddedImage))
                     {
                         continue;
                     }
