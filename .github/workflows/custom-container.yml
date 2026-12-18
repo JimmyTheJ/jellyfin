@@ -110,14 +110,21 @@ jobs:
             -v "$config:/config" -p 127.0.0.1:8096:8096 "$image" \
             --ffmpeg=/usr/lib/jellyfin-ffmpeg/ffmpeg
           for attempt in {1..60}; do
-            if curl --silent --fail http://127.0.0.1:8096/health; then
+            if curl --silent --fail http://127.0.0.1:8096/health >/dev/null &&
+               curl --silent --fail http://127.0.0.1:8096/web/index.html >/dev/null; then
               break
             fi
             sleep 5
           done
           docker logs jellyfin-smoke
-          curl --silent --fail http://127.0.0.1:8096/health
-          curl --silent --fail http://127.0.0.1:8096/web/index.html >/dev/null
+          curl --silent --show-error --fail http://127.0.0.1:8096/health || {
+            echo '::error::Jellyfin health endpoint did not become available'
+            exit 1
+          }
+          curl --silent --show-error --fail http://127.0.0.1:8096/web/index.html >/dev/null || {
+            echo '::error::Jellyfin web client did not become available'
+            exit 1
+          }
           docker exec jellyfin-smoke /usr/lib/jellyfin-ffmpeg/ffmpeg -version
           docker exec jellyfin-smoke /usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -encoders | grep -F h264_nvenc
 
