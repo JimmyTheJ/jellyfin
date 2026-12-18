@@ -1,0 +1,128 @@
+name: Custom Jellyfin container
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/custom-container.yml'
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: custom-jellyfin-container
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'JimmyTheJ/jellyfin' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      IMAGE: ghcr.io/jimmythej/jellyfin-custom
+      # Keep the web client compatible with the server fork's upstream base.
+      WEB_REVISION: 67920ed5ab89eb497b8b04ce773d5cae86876148
+      PACKAGING_REVISION: 12a5fb713de032ee311b5ec9c2639293aa329665
+    steps:
+      - name: Authenticate to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Check the published server revision
+        id: revision
+        shell: bash
+        run: |
+          published=$(docker buildx imagetools inspect "$IMAGE:nightly" --format '{{json .Image}}' 2>/dev/null | jq -r '.config.Labels["org.opencontainers.image.revision"] // .["linux/amd64"].config.Labels["org.opencontainers.image.revision"] // empty' || true)
+          if [[ "$published" == "$GITHUB_SHA" ]]; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+            echo "Nightly already contains $GITHUB_SHA"
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout official packaging
+        if: steps.revision.outputs.changed == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: jellyfin/jellyfin-packaging
+          ref: ${{ env.PACKAGING_REVISION }}
+          path: build
+          persist-credentials: false
+
+      - name: Checkout custom server
+        if: steps.revision.outputs.changed == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: build/jellyfin-server
+          persist-credentials: false
+
+      - name: Checkout web client
+        if: steps.revision.outputs.changed == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: jellyfin/jellyfin-web
+          ref: ${{ env.WEB_REVISION }}
+          path: build/jellyfin-web
+          persist-credentials: false
+
+      - name: Build full Jellyfin image
+        if: steps.revision.outputs.changed == 'true'
+        shell: bash
+        run: |
+          # The official Dockerfile builds the server and web client independently
+          # and assembles them with Jellyfin FFmpeg and hardware acceleration support.
+          version=$(jq -r .version build/jellyfin-web/package.json)
+          docker buildx build --load --platform linux/amd64 \
+            --file build/docker/Dockerfile \
+            --build-arg DOTNET_VERSION=10.0 \
+            --build-arg NODEJS_VERSION=24 \
+            --build-arg PACKAGE_ARCH=amd64 \
+            --build-arg DOTNET_ARCH=x64 \
+            --build-arg IMAGE_ARCH=amd64 \
+            --build-arg TARGET_ARCH=amd64 \
+            --build-arg JELLYFIN_VERSION="$version" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "io.jellyfin.web.revision=$WEB_REVISION" \
+            --label "io.jellyfin.packaging.revision=$PACKAGING_REVISION" \
+            --tag "$IMAGE:sha-$GITHUB_SHA" build
+
+      - name: Test startup, web client and FFmpeg
+        if: steps.revision.outputs.changed == 'true'
+        shell: bash
+        run: |
+          image="$IMAGE:sha-$GITHUB_SHA"
+          config=$(mktemp -d)
+          sudo chown 1000:1001 "$config"
+          trap 'docker rm -fv jellyfin-smoke >/dev/null 2>&1 || true; sudo rm -rf "$config"' EXIT
+          docker run -d --name jellyfin-smoke --user 1000:1001 \
+            -e HOME=/config \
+            -e JELLYFIN_DATA_DIR=/config/data \
+            -e JELLYFIN_CONFIG_DIR=/config \
+            -e JELLYFIN_CACHE_DIR=/config/cache \
+            -e JELLYFIN_LOG_DIR=/config/log \
+            -e XDG_CACHE_HOME=/config/cache \
+            -v "$config:/config" -p 127.0.0.1:8096:8096 "$image"
+          for attempt in {1..60}; do
+            if curl --silent --fail http://127.0.0.1:8096/health; then
+              break
+            fi
+            sleep 5
+          done
+          docker logs jellyfin-smoke
+          curl --silent --fail http://127.0.0.1:8096/health
+          curl --silent --fail http://127.0.0.1:8096/web/index.html >/dev/null
+          docker exec jellyfin-smoke /usr/lib/jellyfin-ffmpeg/ffmpeg -version
+          docker exec jellyfin-smoke /usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -encoders | grep -F h264_nvenc
+
+      - name: Publish tested image
+        if: steps.revision.outputs.changed == 'true'
+        run: |
+          docker push "$IMAGE:sha-$GITHUB_SHA"
+          docker tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE:nightly"
+          docker push "$IMAGE:nightly"
