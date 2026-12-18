@@ -107,7 +107,8 @@ jobs:
             -e JELLYFIN_CACHE_DIR=/config/cache \
             -e JELLYFIN_LOG_DIR=/config/log \
             -e XDG_CACHE_HOME=/config/cache \
-            -v "$config:/config" -p 127.0.0.1:8096:8096 "$image"
+            -v "$config:/config" -p 127.0.0.1:8096:8096 "$image" \
+            --ffmpeg=/usr/lib/jellyfin-ffmpeg/ffmpeg
           for attempt in {1..60}; do
             if curl --silent --fail http://127.0.0.1:8096/health; then
               break
@@ -122,7 +123,20 @@ jobs:
 
       - name: Publish tested image
         if: steps.revision.outputs.changed == 'true'
+        shell: bash
         run: |
-          docker push "$IMAGE:sha-$GITHUB_SHA"
+          push_image() {
+            local image=$1 log
+            log=$(mktemp)
+            for attempt in 1 2; do
+              if docker push "$image" 2>&1 | tee "$log"; then
+                return 0
+              fi
+              sleep 10
+            done
+            echo "::error::GHCR push failed for $image: $(tail -n 1 "$log")"
+            return 1
+          }
+          push_image "$IMAGE:sha-$GITHUB_SHA"
           docker tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE:nightly"
-          docker push "$IMAGE:nightly"
+          push_image "$IMAGE:nightly"
