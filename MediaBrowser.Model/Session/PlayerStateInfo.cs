@@ -36,6 +36,11 @@ namespace MediaBrowser.Model.Session
         public int? VolumeLevel { get; set; }
 
         /// <summary>
+        /// Gets or sets the audio normalization mode when the client supports remote changes.
+        /// </summary>
+        public AudioNormalizationMode? AudioNormalizationMode { get; set; }
+
+        /// <summary>
         /// Gets or sets the index of the now playing audio stream.
         /// </summary>
         /// <value>The index of the now playing audio stream.</value>

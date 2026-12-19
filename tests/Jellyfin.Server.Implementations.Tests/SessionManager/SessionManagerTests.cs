@@ -13,6 +13,7 @@ using MediaBrowser.Controller.Events;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Net;
 using MediaBrowser.Controller.Session;
+using MediaBrowser.Model.Configuration;
 using MediaBrowser.Model.Session;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -217,9 +218,50 @@ public class SessionManagerTests
         Assert.Throws<SecurityException>(() => sessionManager.ReportCapabilities(attackerSession.Id, victimSession.Id, new ClientCapabilities()));
     }
 
+    [Fact]
+    public async Task PlaybackProgress_ShouldUpdateQueueAndAudioNormalization()
+    {
+        var user = new User("viewer", "default", "default");
+        await using var sessionManager = CreateSessionManager(user);
+        var session = await LogSessionActivity(sessionManager, user);
+        var item = new QueueItem { Id = Guid.NewGuid(), PlaylistItemId = "0" };
+
+        await sessionManager.OnPlaybackProgress(new PlaybackProgressInfo
+        {
+            SessionId = session.Id,
+            NowPlayingQueue = [item],
+            AudioNormalizationMode = AudioNormalizationMode.Night,
+            IsPaused = true
+        });
+
+        Assert.Equal(item, Assert.Single(session.NowPlayingQueue));
+        Assert.Equal(AudioNormalizationMode.Night, session.PlayState.AudioNormalizationMode);
+    }
+
+    [Fact]
+    public async Task AudioNormalizationCommand_ShouldRequireSupportedTargetAndPermission()
+    {
+        var viewer = new User("viewer", "default", "default");
+        var other = new User("other", "default", "default");
+        await using var sessionManager = CreateSessionManager(viewer, other);
+        var target = await LogSessionActivity(sessionManager, viewer);
+        var controller = await LogSessionActivity(sessionManager, other);
+        var command = new GeneralCommand { Name = GeneralCommandType.SetAudioNormalizationMode };
+        command.Arguments["Mode"] = "Night";
+
+        await Assert.ThrowsAsync<ArgumentException>(() => sessionManager.SendGeneralCommand(target.Id, target.Id, command, CancellationToken.None));
+        target.PlayState.AudioNormalizationMode = AudioNormalizationMode.Off;
+        await Assert.ThrowsAsync<SecurityException>(() => sessionManager.SendGeneralCommand(controller.Id, target.Id, command, CancellationToken.None));
+        await sessionManager.SendGeneralCommand(target.Id, target.Id, command, CancellationToken.None);
+        command.Arguments["Mode"] = "invalid";
+        await Assert.ThrowsAsync<ArgumentException>(() => sessionManager.SendGeneralCommand(target.Id, target.Id, command, CancellationToken.None));
+    }
+
     private static Emby.Server.Implementations.Session.SessionManager CreateSessionManager(params User[] users)
     {
         var userManager = new Mock<IUserManager>();
+        var configuration = new Mock<IServerConfigurationManager>();
+        configuration.SetupGet(i => i.Configuration).Returns(new ServerConfiguration());
         foreach (var user in users)
         {
             userManager.Setup(i => i.GetUserById(user.Id)).Returns(user);
@@ -229,7 +271,7 @@ public class SessionManagerTests
             NullLogger<Emby.Server.Implementations.Session.SessionManager>.Instance,
             Mock.Of<IEventManager>(),
             Mock.Of<IUserDataManager>(),
-            Mock.Of<IServerConfigurationManager>(),
+            configuration.Object,
             Mock.Of<ILibraryManager>(),
             userManager.Object,
             Mock.Of<IMusicManager>(),

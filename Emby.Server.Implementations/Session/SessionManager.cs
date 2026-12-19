@@ -451,6 +451,12 @@ namespace Emby.Server.Implementations.Session
             session.PlayState.CanSeek = info.CanSeek;
             session.PlayState.IsMuted = info.IsMuted;
             session.PlayState.VolumeLevel = info.VolumeLevel;
+            session.PlayState.AudioNormalizationMode = info.AudioNormalizationMode;
+            if (info.NowPlayingQueue is not null)
+            {
+                session.NowPlayingQueue = info.NowPlayingQueue;
+            }
+
             session.PlayState.AudioStreamIndex = info.AudioStreamIndex;
             session.PlayState.SubtitleStreamIndex = info.SubtitleStreamIndex;
             session.PlayState.PlayMethod = info.PlayMethod;
@@ -1317,6 +1323,16 @@ namespace Emby.Server.Implementations.Session
             {
                 var controllingSession = GetSession(controllingSessionId);
                 AssertCanControl(session, controllingSession);
+            }
+
+            if (command.Name == GeneralCommandType.SetAudioNormalizationMode
+                && (session.PlayState.AudioNormalizationMode is null
+                    || !command.Arguments.TryGetValue("Mode", out var mode)
+                    || !Enum.TryParse<AudioNormalizationMode>(mode, out var normalizationMode)
+                    || !Enum.IsDefined(normalizationMode)
+                    || !string.Equals(mode, normalizationMode.ToString(), StringComparison.Ordinal)))
+            {
+                throw new ArgumentException("The target must support remote audio normalization and the mode must be valid.", nameof(command));
             }
 
             return SendMessageToSession(session, SessionMessageType.GeneralCommand, command, cancellationToken);
