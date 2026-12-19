@@ -27,6 +27,7 @@ namespace Emby.Server.Implementations.ScheduledTasks.Tasks;
 /// </summary>
 public partial class AudioNormalizationTask : IScheduledTask
 {
+    private const int MaxLoggedStderrLines = 40;
     private readonly IItemPersistenceService _persistenceService;
     private readonly ILibraryManager _libraryManager;
     private readonly IMediaEncoder _mediaEncoder;
@@ -75,8 +76,6 @@ public partial class AudioNormalizationTask : IScheduledTask
 
     [GeneratedRegex(@"^\s+I:\s+(-?\d+(?:\.\d+)?)\s+LUFS")]
     private static partial Regex LUFSSummaryRegex();
-
-    private const int MaxLoggedStderrLines = 40;
 
     /// <inheritdoc />
     public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)

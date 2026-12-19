@@ -402,7 +402,9 @@ namespace Emby.Server.Implementations.Session
             {
                 var current = session.NowPlayingItem;
 
-                if (current is null || !info.ItemId.Equals(current.Id))
+                if (current is null
+                    || !info.ItemId.Equals(current.Id)
+                    || !string.Equals(session.PlayState.MediaSourceId, info.MediaSourceId, StringComparison.Ordinal))
                 {
                     var runtimeTicks = libraryItem.RunTimeTicks;
 
