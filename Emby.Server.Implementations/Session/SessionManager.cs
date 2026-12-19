@@ -1376,6 +1376,16 @@ namespace Emby.Server.Implementations.Session
 
             var session = GetSessionToRemoteControl(sessionId);
 
+            if (!string.IsNullOrEmpty(controllingSessionId))
+            {
+                var controllingSession = GetSession(controllingSessionId);
+                AssertCanControl(session, controllingSession);
+                if (!controllingSession.UserId.IsEmpty())
+                {
+                    command.ControllingUserId = controllingSession.UserId;
+                }
+            }
+
             var user = session.UserId.IsEmpty() ? null : _userManager.GetUserById(session.UserId);
 
             List<BaseItem> items;
@@ -1439,16 +1449,6 @@ namespace Emby.Server.Implementations.Session
                     {
                         command.ItemIds = episodes.Select(i => i.Id).ToArray();
                     }
-                }
-            }
-
-            if (!string.IsNullOrEmpty(controllingSessionId))
-            {
-                var controllingSession = GetSession(controllingSessionId);
-                AssertCanControl(session, controllingSession);
-                if (!controllingSession.UserId.IsEmpty())
-                {
-                    command.ControllingUserId = controllingSession.UserId;
                 }
             }
 
@@ -1576,32 +1576,55 @@ namespace Emby.Server.Implementations.Session
             return SendMessageToSession(session, SessionMessageType.Playstate, command, cancellationToken);
         }
 
+        private static bool CanControlPlayback(SessionInfo session, User user)
+        {
+            if (session.ContainsUser(user.Id))
+            {
+                return true;
+            }
+
+            if (session.UserId.IsEmpty())
+            {
+                return user.HasPermission(PermissionKind.EnableSharedDeviceControl);
+            }
+
+            return user.HasPermission(PermissionKind.EnableRemoteControlOfOtherUsers)
+                || user.GetPreferenceValues<Guid>(PreferenceKind.RemoteControlUserIds).Contains(session.UserId);
+        }
+
         private void AssertCanControl(SessionInfo session, SessionInfo controllingSession)
         {
             ArgumentNullException.ThrowIfNull(session);
-
             ArgumentNullException.ThrowIfNull(controllingSession);
 
-            var controllingUserId = controllingSession.UserId;
+            // API keys are privileged. User sessions must satisfy the current account policy.
+            if (controllingSession.UserId.IsEmpty())
+            {
+                return;
+            }
 
-            // Controlling a session is always allowed when:
-            // - the caller has no associated user (an API key, which is a privileged context),
-            // - the target session is public (has no owning user), or
-            // - the caller's user is associated with the target session.
-            // Controlling a session owned by a different user requires the
-            // EnableRemoteControlOfOtherUsers permission.
-            if (controllingUserId.IsEmpty()
-                || session.UserId.IsEmpty()
-                || session.ContainsUser(controllingUserId))
+            var user = _userManager.GetUserById(controllingSession.UserId);
+            if (user is null || !CanControlPlayback(session, user)
+                || (!session.ContainsUser(user.Id) && !string.IsNullOrWhiteSpace(session.DeviceId) && !_deviceManager.CanAccessDevice(user, session.DeviceId)))
+            {
+                throw new SecurityException("The current user does not have permission to remote control this session.");
+            }
+        }
+
+        // Playback grants do not authorize session identity or capability changes. Retain the
+        // existing ownership and all-user permission checks for those operations.
+        private void AssertCanManageSession(SessionInfo session, SessionInfo controllingSession)
+        {
+            var controllingUserId = controllingSession.UserId;
+            if (controllingUserId.IsEmpty() || session.UserId.IsEmpty() || session.ContainsUser(controllingUserId))
             {
                 return;
             }
 
             var controllingUser = _userManager.GetUserById(controllingUserId);
-            if (controllingUser is null
-                || !controllingUser.HasPermission(PermissionKind.EnableRemoteControlOfOtherUsers))
+            if (controllingUser is null || !controllingUser.HasPermission(PermissionKind.EnableRemoteControlOfOtherUsers))
             {
-                throw new SecurityException("The current user does not have permission to remote control other users.");
+                throw new SecurityException("The current user does not have permission to manage this session.");
             }
         }
 
@@ -1653,7 +1676,7 @@ namespace Emby.Server.Implementations.Session
             if (!string.IsNullOrEmpty(controllingSessionId))
             {
                 var controllingSession = GetSession(controllingSessionId);
-                AssertCanControl(session, controllingSession);
+                AssertCanManageSession(session, controllingSession);
                 AssertCanAttachUser(controllingSession, userId);
             }
 
@@ -1692,7 +1715,7 @@ namespace Emby.Server.Implementations.Session
 
             if (!string.IsNullOrEmpty(controllingSessionId))
             {
-                AssertCanControl(session, GetSession(controllingSessionId));
+                AssertCanManageSession(session, GetSession(controllingSessionId));
             }
 
             if (session.UserId.Equals(userId))
@@ -1910,7 +1933,7 @@ namespace Emby.Server.Implementations.Session
 
             if (!string.IsNullOrEmpty(controllingSessionId))
             {
-                AssertCanControl(session, GetSession(controllingSessionId));
+                AssertCanManageSession(session, GetSession(controllingSessionId));
             }
 
             ReportCapabilities(session, capabilities, true);
@@ -2016,7 +2039,7 @@ namespace Emby.Server.Implementations.Session
 
             if (!string.IsNullOrEmpty(controllingSessionId))
             {
-                AssertCanControl(session, GetSession(controllingSessionId));
+                AssertCanManageSession(session, GetSession(controllingSessionId));
             }
 
             session.NowViewingItem = GetItemInfo(item, null);
@@ -2109,13 +2132,11 @@ namespace Emby.Server.Implementations.Session
                 result = result.Where(i => string.Equals(i.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase));
             }
 
-            var userCanControlOthers = false;
             var userIsAdmin = false;
             User user = null;
 
             if (isApiKey)
             {
-                userCanControlOthers = true;
                 userIsAdmin = true;
             }
             else if (!userId.IsEmpty())
@@ -2123,7 +2144,6 @@ namespace Emby.Server.Implementations.Session
                 user = _userManager.GetUserById(userId);
                 if (user is not null)
                 {
-                    userCanControlOthers = user.HasPermission(PermissionKind.EnableRemoteControlOfOtherUsers);
                     userIsAdmin = user.HasPermission(PermissionKind.IsAdministrator);
                 }
                 else
@@ -2136,57 +2156,34 @@ namespace Emby.Server.Implementations.Session
             {
                 result = result.Where(i => i.SupportsRemoteControl);
 
-                var controlledUser = _userManager.GetUserById(controllableUserToCheck.Value);
-                if (controlledUser is null)
+                if (!userIsAdmin && !userId.Equals(controllableUserToCheck.Value))
                 {
                     return [];
                 }
 
-                if (!controlledUser.HasPermission(PermissionKind.EnableSharedDeviceControl))
+                var controllingUser = _userManager.GetUserById(controllableUserToCheck.Value);
+                if (controllingUser is null)
                 {
-                    // Controlled user has device sharing disabled
-                    result = result.Where(i => !i.UserId.IsEmpty());
+                    return [];
                 }
 
-                if (!userCanControlOthers)
+                if (isApiKey)
                 {
-                    // User cannot control other user's sessions, validate user id.
-                    result = result.Where(i => i.UserId.IsEmpty() || i.ContainsUser(userId));
+                    if (!controllingUser.HasPermission(PermissionKind.EnableSharedDeviceControl))
+                    {
+                        result = result.Where(i => !i.UserId.IsEmpty());
+                    }
                 }
-
-                result = result.Where(i =>
+                else
                 {
-                    if (isApiKey)
-                    {
-                        return true;
-                    }
-
-                    if (user is null)
-                    {
-                        return false;
-                    }
-
-                    return string.IsNullOrWhiteSpace(i.DeviceId) || _deviceManager.CanAccessDevice(user, i.DeviceId);
-                });
+                    result = result.Where(i => CanControlPlayback(i, controllingUser)
+                        && (string.IsNullOrWhiteSpace(i.DeviceId) || _deviceManager.CanAccessDevice(controllingUser, i.DeviceId)));
+                }
             }
             else if (!userIsAdmin)
             {
                 // Request isn't from administrator, limit to "own" sessions.
                 result = result.Where(i => i.UserId.IsEmpty() || i.ContainsUser(userId));
-            }
-
-            if (!userIsAdmin)
-            {
-                // Don't report acceleration type for non-admin users.
-                result = result.Select(r =>
-                {
-                    if (r.TranscodingInfo is not null)
-                    {
-                        r.TranscodingInfo.HardwareAccelerationType = HardwareAccelerationType.none;
-                    }
-
-                    return r;
-                });
             }
 
             if (activeWithinSeconds.HasValue && activeWithinSeconds.Value > 0)
@@ -2195,7 +2192,21 @@ namespace Emby.Server.Implementations.Session
                 result = result.Where(i => i.LastActivityDate >= minActiveDate);
             }
 
-            return result.Select(ToSessionInfoDto).ToList();
+            var sessions = result.Select(ToSessionInfoDto).ToList();
+            if (!userIsAdmin)
+            {
+                // Redact the returned metadata without modifying the live playback session.
+                foreach (var session in sessions)
+                {
+                    if (session.TranscodingInfo is not null)
+                    {
+                        session.TranscodingInfo = session.TranscodingInfo.Copy();
+                        session.TranscodingInfo.HardwareAccelerationType = HardwareAccelerationType.none;
+                    }
+                }
+            }
+
+            return sessions;
         }
 
         /// <inheritdoc />

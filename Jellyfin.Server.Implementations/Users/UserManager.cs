@@ -512,6 +512,7 @@ namespace Jellyfin.Server.Implementations.Users
                     EnableAllDevices = user.HasPermission(PermissionKind.EnableAllDevices),
                     EnableAllFolders = user.HasPermission(PermissionKind.EnableAllFolders),
                     EnableRemoteControlOfOtherUsers = user.HasPermission(PermissionKind.EnableRemoteControlOfOtherUsers),
+                    RemoteControlUserIds = user.GetPreferenceValues<Guid>(PreferenceKind.RemoteControlUserIds),
                     EnablePlaybackRemuxing = user.HasPermission(PermissionKind.EnablePlaybackRemuxing),
                     ForceRemoteSourceTranscoding = user.HasPermission(PermissionKind.ForceRemoteSourceTranscoding),
                     EnablePublicSharing = user.HasPermission(PermissionKind.EnablePublicSharing),
@@ -916,6 +917,13 @@ namespace Jellyfin.Server.Implementations.Users
                     user.SetPreference(PreferenceKind.EnabledDevices, policy.EnabledDevices);
                     user.SetPreference(PreferenceKind.EnabledFolders, policy.EnabledFolders);
                     user.SetPreference(PreferenceKind.EnableContentDeletionFromFolders, policy.EnableContentDeletionFromFolders);
+                    if (policy.RemoteControlUserIds is not null)
+                    {
+                        // Guid-based grants survive renames and cannot be inherited by a newly created account.
+                        user.SetPreference(
+                            PreferenceKind.RemoteControlUserIds,
+                            policy.RemoteControlUserIds.Where(id => !id.Equals(Guid.Empty) && !id.Equals(userId)).Distinct().ToArray());
+                    }
 
                     dbContext.Update(user);
                     await dbContext.SaveChangesAsync().ConfigureAwait(false);

@@ -14,6 +14,7 @@ on:
       - '**/*.targets'
       - 'global.json'
       - 'nuget.config'
+      - 'deployment/web-patches/**'
 
 permissions:
   contents: read
@@ -75,6 +76,15 @@ jobs:
           ref: ${{ env.WEB_REVISION }}
           path: build/jellyfin-web
           persist-credentials: false
+
+      - name: Apply custom web dashboard changes
+        if: steps.revision.outputs.changed == 'true'
+        shell: bash
+        run: |
+          for patch in build/jellyfin-server/deployment/web-patches/*.patch; do
+            git -C build/jellyfin-web apply --check "$GITHUB_WORKSPACE/$patch"
+            git -C build/jellyfin-web apply "$GITHUB_WORKSPACE/$patch"
+          done
 
       - name: Build full Jellyfin image
         if: steps.revision.outputs.changed == 'true'

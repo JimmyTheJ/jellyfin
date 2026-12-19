@@ -73,4 +73,10 @@ public class TranscodingInfo
     /// Gets or sets the transcode reasons.
     /// </summary>
     public TranscodeReason TranscodeReasons { get; set; }
+
+    /// <summary>
+    /// Creates a copy of the current transcoding information.
+    /// </summary>
+    /// <returns>A copy of this instance.</returns>
+    public TranscodingInfo Copy() => (TranscodingInfo)MemberwiseClone();
 }

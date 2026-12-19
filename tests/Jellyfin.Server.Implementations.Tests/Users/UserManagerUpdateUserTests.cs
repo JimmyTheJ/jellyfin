@@ -143,6 +143,33 @@ public sealed class UserManagerUpdateUserTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdatePolicyAsync_PersistsSelectedRemoteControlUsers()
+    {
+        var personal = await _userManager.CreateUserAsync("personalremote");
+        var family = await _userManager.CreateUserAsync("familyremote");
+        var policy = new UserPolicy
+        {
+            AuthenticationProviderId = personal.AuthenticationProviderId,
+            PasswordResetProviderId = personal.PasswordResetProviderId,
+            RemoteControlUserIds = [personal.Id, family.Id, family.Id, Guid.Empty]
+        };
+
+        await _userManager.UpdatePolicyAsync(personal.Id, policy);
+        var reloaded = _userManager.GetUserById(personal.Id)!;
+        Assert.Equal(new[] { family.Id }, reloaded.GetPreferenceValues<Guid>(PreferenceKind.RemoteControlUserIds));
+        Assert.False(reloaded.HasPermission(PermissionKind.EnableRemoteControlOfOtherUsers));
+
+        // Older policy editors omit the new field. Their other edits must preserve existing grants.
+        policy.RemoteControlUserIds = null!;
+        await _userManager.UpdatePolicyAsync(personal.Id, policy);
+        Assert.Equal(new[] { family.Id }, _userManager.GetUserById(personal.Id)!.GetPreferenceValues<Guid>(PreferenceKind.RemoteControlUserIds));
+
+        policy.RemoteControlUserIds = [];
+        await _userManager.UpdatePolicyAsync(personal.Id, policy);
+        Assert.Empty(_userManager.GetUserById(personal.Id)!.GetPreferenceValues<Guid>(PreferenceKind.RemoteControlUserIds));
+    }
+
+    [Fact]
     public async Task UpdateUserAsync_AppliesPermissionAndPreferenceChanges()
     {
         var user = await _userManager.CreateUserAsync("policyuser");

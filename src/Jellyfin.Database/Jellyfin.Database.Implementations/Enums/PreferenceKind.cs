@@ -68,5 +68,10 @@ public enum PreferenceKind
     /// <summary>
     /// A list of allowed tags.
     /// </summary>
-    AllowedTags = 12
+    AllowedTags = 12,
+
+    /// <summary>
+    /// Account identifiers whose playback sessions the user may remote control.
+    /// </summary>
+    RemoteControlUserIds = 13
 }

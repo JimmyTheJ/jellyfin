@@ -1,0 +1,169 @@
+diff --git i/src/apps/dashboard/features/users/components/Profile.tsx w/src/apps/dashboard/features/users/components/Profile.tsx
+index 7ec6ff7..f7b3643 100644
+--- i/src/apps/dashboard/features/users/components/Profile.tsx
++++ w/src/apps/dashboard/features/users/components/Profile.tsx
+@@ -2,6 +2,14 @@ import type { BaseItemDto, NameIdPair, SyncPlayUserAccessType, UserDto } from '@
+ import escapeHTML from 'escape-html';
+ import React, { useCallback, useEffect, useState, useRef, useMemo } from 'react';
+ import { useNavigate } from 'react-router-dom';
++import Checkbox from '@mui/material/Checkbox';
++import FormControl from '@mui/material/FormControl';
++import FormControlLabel from '@mui/material/FormControlLabel';
++import FormGroup from '@mui/material/FormGroup';
++import FormHelperText from '@mui/material/FormHelperText';
++import Radio from '@mui/material/Radio';
++import RadioGroup from '@mui/material/RadioGroup';
++import { useUsers } from 'hooks/useUsers';
+ 
+ import globalize from 'lib/globalize';
+ import Button from 'elements/emby-button/Button';
+@@ -19,6 +27,11 @@ import { useUpdateUserPolicy } from 'apps/dashboard/features/users/api/useUpdate
+ import { useNetworkConfig } from 'apps/dashboard/features/users/api/useNetworkConfig';
+ import Toast from 'apps/dashboard/components/Toast';
+ 
++type RemoteControlMode = 'own' | 'selected' | 'all';
++type RemoteControlPolicy = NonNullable<UserDto['Policy']> & {
++    RemoteControlUserIds?: string[] | null;
++};
++
+ interface ProfileProps {
+     userDto: UserDto;
+ }
+@@ -39,6 +52,10 @@ const Profile = ({ userDto }: ProfileProps) => {
+ 
+     const [ authenticationProviderId, setAuthenticationProviderId ] = useState('');
+     const [ passwordResetProviderId, setPasswordResetProviderId ] = useState('');
++    const [ remoteControlMode, setRemoteControlMode ] = useState<RemoteControlMode>('own');
++    const [ remoteControlUserIds, setRemoteControlUserIds ] = useState<string[]>([]);
++    const { data: users, isPending: isUsersPending, isError: isUsersError } = useUsers(undefined, { forceRefresh: true });
++    const otherUsers = users?.filter(user => user.Id && user.Id !== userDto.Id) ?? [];
+ 
+     const { data: authProviders, isSuccess: isAuthProvidersSuccess } = useAuthProviders();
+     const { data: passwordResetProviders, isSuccess: isPasswordResetProvidersSuccess } = usePasswordResetProviders();
+@@ -186,7 +203,14 @@ const Profile = ({ userDto }: ProfileProps) => {
+         (page.querySelector('.chkEnableCollectionManagement') as HTMLInputElement).checked = !!userDto.Policy?.EnableCollectionManagement;
+         (page.querySelector('.chkEnableSubtitleManagement') as HTMLInputElement).checked = !!userDto.Policy?.EnableSubtitleManagement;
+         (page.querySelector('.chkRemoteControlSharedDevices') as HTMLInputElement).checked = !!userDto.Policy?.EnableSharedDeviceControl;
+-        (page.querySelector('.chkEnableRemoteControlOtherUsers') as HTMLInputElement).checked = !!userDto.Policy?.EnableRemoteControlOfOtherUsers;
++        const policy = userDto.Policy as RemoteControlPolicy | undefined;
++        const selectedUserIds = policy?.RemoteControlUserIds ?? [];
++        setRemoteControlUserIds(selectedUserIds);
++        if (policy?.EnableRemoteControlOfOtherUsers) {
++            setRemoteControlMode('all');
++        } else {
++            setRemoteControlMode(selectedUserIds.length ? 'selected' : 'own');
++        }
+         (page.querySelector('.chkEnableDownloading') as HTMLInputElement).checked = !!userDto.Policy?.EnableContentDownloading;
+         (page.querySelector('.chkManageLiveTv') as HTMLInputElement).checked = !!userDto.Policy?.EnableLiveTvManagement;
+         (page.querySelector('.chkEnableLiveTvAccess') as HTMLInputElement).checked = !!userDto.Policy?.EnableLiveTvAccess;
+@@ -225,7 +249,8 @@ const Profile = ({ userDto }: ProfileProps) => {
+             user.Policy.IsAdministrator = (page.querySelector('.chkIsAdmin') as HTMLInputElement).checked;
+             user.Policy.IsHidden = (page.querySelector('.chkIsHidden') as HTMLInputElement).checked;
+             user.Policy.IsDisabled = (page.querySelector('.chkDisabled') as HTMLInputElement).checked;
+-            user.Policy.EnableRemoteControlOfOtherUsers = (page.querySelector('.chkEnableRemoteControlOtherUsers') as HTMLInputElement).checked;
++            user.Policy.EnableRemoteControlOfOtherUsers = remoteControlMode === 'all';
++            (user.Policy as RemoteControlPolicy).RemoteControlUserIds = remoteControlMode === 'selected' ? remoteControlUserIds : [];
+             user.Policy.EnableLiveTvManagement = (page.querySelector('.chkManageLiveTv') as HTMLInputElement).checked;
+             user.Policy.EnableLiveTvAccess = (page.querySelector('.chkEnableLiveTvAccess') as HTMLInputElement).checked;
+             user.Policy.EnableSharedDeviceControl = (page.querySelector('.chkRemoteControlSharedDevices') as HTMLInputElement).checked;
+@@ -259,6 +284,10 @@ const Profile = ({ userDto }: ProfileProps) => {
+                                 navigate('/dashboard/users', {
+                                     state: { openSavedToast: true }
+                                 });
++                            },
++                            onError: () => {
++                                loading.hide();
++                                setIsErrorToastOpen(true);
+                             }
+                         });
+                     }
+@@ -284,18 +313,20 @@ const Profile = ({ userDto }: ProfileProps) => {
+             window.history.back();
+         };
+ 
+-        (page.querySelector('.chkEnableDeleteAllFolders') as HTMLInputElement).addEventListener('change', function (this: HTMLInputElement) {
++        const onDeleteAllFoldersChange = function (this: HTMLInputElement) {
+             (page.querySelector('.deleteAccess') as HTMLDivElement).classList.toggle('hide', this.checked);
+-        });
++        };
++        (page.querySelector('.chkEnableDeleteAllFolders') as HTMLInputElement).addEventListener('change', onDeleteAllFoldersChange);
+ 
+         (page.querySelector('.editUserProfileForm') as HTMLFormElement).addEventListener('submit', onSubmit);
+         (page.querySelector('#btnCancel') as HTMLButtonElement).addEventListener('click', onBtnCancelClick);
+ 
+         return () => {
++            (page.querySelector('.chkEnableDeleteAllFolders') as HTMLInputElement).removeEventListener('change', onDeleteAllFoldersChange);
+             (page.querySelector('.editUserProfileForm') as HTMLFormElement).removeEventListener('submit', onSubmit);
+             (page.querySelector('#btnCancel') as HTMLButtonElement).removeEventListener('click', onBtnCancelClick);
+         };
+-    }, [updateUser, userDto, updateUserPolicy, navigate]);
++    }, [updateUser, userDto, updateUserPolicy, navigate, remoteControlMode, remoteControlUserIds]);
+ 
+     const optionLoginProvider = authProviders?.map((provider) => {
+         const selected = provider.Id === authenticationProviderId || authProviders.length < 2 ? ' selected' : '';
+@@ -505,10 +536,43 @@ const Profile = ({ userDto }: ProfileProps) => {
+                         {globalize.translate('HeaderRemoteControl')}
+                     </h2>
+                     <div className='checkboxList paperList' style={{ padding: '.5em 1em' }}>
+-                        <CheckBoxElement
+-                            className='chkEnableRemoteControlOtherUsers'
+-                            title='OptionAllowRemoteControlOthers'
+-                        />
++                        <FormControl fullWidth>
++                            <RadioGroup
++                                aria-label={globalize.translate('HeaderRemoteControl')}
++                                value={remoteControlMode}
++                                onChange={(_, value) => setRemoteControlMode(value as RemoteControlMode)}
++                            >
++                                <FormControlLabel value='own' control={<Radio />} label={globalize.translate('RemoteControlOwnAccount')} />
++                                <FormControlLabel value='selected' control={<Radio />} label={globalize.translate('RemoteControlSelectedAccounts')} />
++                                <FormControlLabel value='all' control={<Radio />} label={globalize.translate('RemoteControlAllAccounts')} />
++                            </RadioGroup>
++                            <FormHelperText>{globalize.translate('RemoteControlAccountsHelp')}</FormHelperText>
++                            {remoteControlMode === 'selected' && (
++                                <FormGroup sx={{ paddingLeft: 2, maxHeight: 300, overflowY: 'auto' }}>
++                                    {isUsersPending && <FormHelperText>{globalize.translate('RemoteControlAccountsLoading')}</FormHelperText>}
++                                    {isUsersError && <FormHelperText error>{globalize.translate('RemoteControlAccountsLoadError')}</FormHelperText>}
++                                    {!isUsersPending && !isUsersError && !otherUsers.length && <FormHelperText>{globalize.translate('RemoteControlNoAccounts')}</FormHelperText>}
++                                    {otherUsers.map(user => {
++                                        const id = user.Id;
++                                        if (!id) return null;
++                                        return (
++                                            <FormControlLabel
++                                                key={id}
++                                                label={user.Name || id}
++                                                control={(
++                                                    <Checkbox
++                                                        checked={remoteControlUserIds.includes(id)}
++                                                        onChange={(_, checked) => setRemoteControlUserIds(previous => checked
++                                                            ? [...previous, id]
++                                                            : previous.filter(selectedId => selectedId !== id))}
++                                                    />
++                                                )}
++                                            />
++                                        );
++                                    })}
++                                </FormGroup>
++                            )}
++                        </FormControl>
+                         <CheckBoxElement
+                             className='chkRemoteControlSharedDevices'
+                             title='OptionAllowRemoteSharedDevices'
+diff --git i/src/strings/en-us.json w/src/strings/en-us.json
+index d3d75fc..da96266 100755
+--- i/src/strings/en-us.json
++++ w/src/strings/en-us.json
+@@ -1523,6 +1523,13 @@
+     "RememberSubtitleSelections": "Set subtitle track based on previous item",
+     "RememberSubtitleSelectionsHelp": "Try to set the subtitle track to the closest match to the last video.",
+     "Remixer": "Remixer",
++    "RemoteControlAccountsHelp": "This user can control their own playback sessions and any other accounts allowed here.",
++    "RemoteControlAccountsLoadError": "Could not load accounts. Refresh the page to edit the list.",
++    "RemoteControlAccountsLoading": "Loading accounts…",
++    "RemoteControlAllAccounts": "All accounts",
++    "RemoteControlNoAccounts": "There are no other accounts to select.",
++    "RemoteControlOwnAccount": "Own account only",
++    "RemoteControlSelectedAccounts": "Selected accounts",
+     "RemoveFromCollection": "Remove from collection",
+     "RemoveFromPlaylist": "Remove from playlist",
+     "RenderPgsSubtitle": "Experimental PGS and VobSub subtitle rendering",

@@ -14,6 +14,7 @@ using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Net;
 using MediaBrowser.Controller.Session;
 using MediaBrowser.Model.Configuration;
+using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Session;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -257,6 +258,53 @@ public class SessionManagerTests
         await Assert.ThrowsAsync<ArgumentException>(() => sessionManager.SendGeneralCommand(target.Id, target.Id, command, CancellationToken.None));
     }
 
+    [Fact]
+    public async Task RemoteControl_ShouldAllowOwnAndSelectedAccountsOnly()
+    {
+        var personal = new User("personal", "default", "default");
+        var family = new User("family", "default", "default");
+        var other = new User("other", "default", "default");
+        personal.SetPreference(PreferenceKind.RemoteControlUserIds, new[] { family.Id });
+        await using var sessionManager = CreateSessionManager(personal, family, other);
+        var personalSession = await LogSessionActivity(sessionManager, personal);
+        var familySession = await LogSessionActivity(sessionManager, family);
+        var otherSession = await LogSessionActivity(sessionManager, other);
+        foreach (var session in new[] { personalSession, familySession, otherSession })
+        {
+            session.Capabilities = new ClientCapabilities { SupportsMediaControl = true };
+            session.SessionControllers = [Mock.Of<ISessionController>(c => c.SupportsMediaControl && c.IsSessionActive)];
+        }
+
+        familySession.TranscodingInfo = new TranscodingInfo { HardwareAccelerationType = HardwareAccelerationType.nvenc };
+        var visible = sessionManager.GetSessions(personal.Id, null!, null, personal.Id, false);
+        Assert.Equal(2, visible.Count);
+        Assert.Equal(HardwareAccelerationType.none, Assert.Single(visible, s => s.Id == familySession.Id).TranscodingInfo!.HardwareAccelerationType);
+        Assert.Equal(HardwareAccelerationType.nvenc, familySession.TranscodingInfo.HardwareAccelerationType);
+        Assert.Contains(visible, s => s.Id == personalSession.Id);
+        Assert.Contains(visible, s => s.Id == familySession.Id);
+        Assert.DoesNotContain(visible, s => s.Id == otherSession.Id);
+
+        var command = new PlaystateRequest { Command = PlaystateCommand.Pause };
+        await sessionManager.SendPlaystateCommand(personalSession.Id, personalSession.Id, command, CancellationToken.None);
+        await sessionManager.SendPlaystateCommand(personalSession.Id, familySession.Id, command, CancellationToken.None);
+        await Assert.ThrowsAsync<SecurityException>(() => sessionManager.SendPlaystateCommand(personalSession.Id, otherSession.Id, command, CancellationToken.None));
+        await Assert.ThrowsAsync<SecurityException>(() => sessionManager.SendPlaystateCommand(familySession.Id, personalSession.Id, command, CancellationToken.None));
+        await Assert.ThrowsAsync<SecurityException>(() => sessionManager.SendPlayCommand(personalSession.Id, otherSession.Id, new PlayRequest { ItemIds = [] }, CancellationToken.None));
+
+        // Playback grants do not let a controller attach itself permanently or change capabilities.
+        Assert.Throws<SecurityException>(() => sessionManager.AddAdditionalUser(personalSession.Id, familySession.Id, personal.Id));
+        Assert.Throws<SecurityException>(() => sessionManager.ReportCapabilities(personalSession.Id, familySession.Id, new ClientCapabilities()));
+
+        // Changing a policy immediately revokes a grant even for a previously discovered session.
+        personal.SetPreference(PreferenceKind.RemoteControlUserIds, Array.Empty<Guid>());
+        Assert.Single(sessionManager.GetSessions(personal.Id, null!, null, personal.Id, false));
+        await Assert.ThrowsAsync<SecurityException>(() => sessionManager.SendPlaystateCommand(personalSession.Id, familySession.Id, command, CancellationToken.None));
+
+        personal.SetPermission(PermissionKind.EnableRemoteControlOfOtherUsers, true);
+        Assert.Equal(3, sessionManager.GetSessions(personal.Id, null!, null, personal.Id, false).Count);
+        await sessionManager.SendPlaystateCommand(personalSession.Id, otherSession.Id, command, CancellationToken.None);
+    }
+
     private static Emby.Server.Implementations.Session.SessionManager CreateSessionManager(params User[] users)
     {
         var userManager = new Mock<IUserManager>();
@@ -278,7 +326,7 @@ public class SessionManagerTests
             Mock.Of<IDtoService>(),
             Mock.Of<IImageProcessor>(),
             Mock.Of<IServerApplicationHost>(),
-            Mock.Of<IDeviceManager>(),
+            Mock.Of<IDeviceManager>(d => d.CanAccessDevice(It.IsAny<User>(), It.IsAny<string>())),
             Mock.Of<IMediaSourceManager>(),
             Mock.Of<IHostApplicationLifetime>());
     }

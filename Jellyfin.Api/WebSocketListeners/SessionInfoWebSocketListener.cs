@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -61,18 +62,27 @@ public class SessionInfoWebSocketListener : BasePeriodicWebSocketListener<IEnume
     /// <inheritdoc />
     protected override Task<IEnumerable<SessionInfoDto>> GetDataToSendForConnection(IWebSocketConnection connection)
     {
-        var sessions = _sessionManager.Sessions;
-
-        // For non-admin users, filter the sessions to only include their own sessions
-        if (connection.AuthorizationInfo?.User is not null &&
-            !connection.AuthorizationInfo.IsApiKey &&
-            !connection.AuthorizationInfo.User.HasPermission(PermissionKind.IsAdministrator))
+        var authorization = connection.AuthorizationInfo;
+        if (authorization is null || (authorization.User is null && !authorization.IsApiKey))
         {
-            var userId = connection.AuthorizationInfo.User.Id;
-            sessions = sessions.Where(s => s.UserId.Equals(userId) || s.ContainsUser(userId));
+            return Task.FromResult<IEnumerable<SessionInfoDto>>([]);
         }
 
-        return Task.FromResult(sessions.Select(_sessionManager.ToSessionInfoDto));
+        if (authorization.IsApiKey)
+        {
+            return Task.FromResult<IEnumerable<SessionInfoDto>>(_sessionManager.GetSessions(Guid.Empty, null, null, null, true));
+        }
+
+        var userId = authorization.User!.Id;
+        var visibleSessions = _sessionManager.GetSessions(userId, null, null, null, false);
+        if (authorization.User.HasPermission(PermissionKind.IsAdministrator))
+        {
+            return Task.FromResult<IEnumerable<SessionInfoDto>>(visibleSessions);
+        }
+
+        var controllableSessions = _sessionManager.GetSessions(userId, null, null, userId, false);
+        return Task.FromResult(visibleSessions.Where(session => !session.UserId.Equals(Guid.Empty))
+            .Concat(controllableSessions).DistinctBy(session => session.Id));
     }
 
     /// <inheritdoc />

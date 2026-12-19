@@ -123,7 +123,16 @@ namespace MediaBrowser.Model.Users
 
         public UnratedItem[] BlockUnratedItems { get; set; }
 
+        /// <summary>
+        /// Gets or sets a value indicating whether remote control of every other user's sessions is allowed.
+        /// </summary>
         public bool EnableRemoteControlOfOtherUsers { get; set; }
+
+        /// <summary>
+        /// Gets or sets the specific accounts whose playback sessions may be controlled when all-user control is disabled.
+        /// An omitted or null value in a policy update preserves the existing list.
+        /// </summary>
+        public Guid[] RemoteControlUserIds { get; set; }
 
         public bool EnableSharedDeviceControl { get; set; }
 
