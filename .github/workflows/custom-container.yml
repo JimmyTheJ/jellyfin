@@ -8,6 +8,12 @@ on:
     branches: [master]
     paths:
       - '.github/workflows/custom-container.yml'
+      - '**/*.cs'
+      - '**/*.csproj'
+      - '**/*.props'
+      - '**/*.targets'
+      - 'global.json'
+      - 'nuget.config'
 
 permissions:
   contents: read
