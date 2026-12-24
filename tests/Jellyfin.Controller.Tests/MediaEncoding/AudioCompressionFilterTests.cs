@@ -74,7 +74,28 @@ public class AudioCompressionFilterTests
     }
 
     [Fact(SkipUnless = nameof(HasFfmpeg), Skip = "Set FFMPEG_PATH to run audio signal tests.")]
-    public async Task Night_PreservesDialogueDynamics_AndMusicBalance()
+    public async Task Night_LevelsQuietAndLoudSpeech_AndRecoversAfterLoudSpeech()
+    {
+        var input = new float[6 * SampleRate];
+        for (var frame = 0; frame < input.Length; frame++)
+        {
+            var time = (double)frame / SampleRate;
+            var scale = time >= 2 && time < 4 ? 25 : 0.15;
+            input[frame] = (float)(scale * Dialogue(time));
+        }
+
+        var output = await FilterAsync(input, 1);
+        var quiet = RmsDb(output, 1, 1, 2);
+        Assert.InRange(quiet, -30, -25);
+        Assert.InRange(RmsDb(output, 1, 3, 4) - quiet, 1, 7);
+        var loudError = RelativeWaveformError(input.AsSpan(3 * SampleRate, SampleRate), output.AsSpan(3 * SampleRate, SampleRate));
+        Assert.True(loudError < 0.01, "Sustained loud speech should retain its waveform.");
+        Assert.InRange(RmsDb(output, 1, 4.5, 5) - quiet, -4, 1);
+        Assert.InRange(RmsDb(output, 1, 5, 6) - quiet, -1, 1);
+    }
+
+    [Fact(SkipUnless = nameof(HasFfmpeg), Skip = "Set FFMPEG_PATH to run audio signal tests.")]
+    public async Task Night_LevelsPassages_ButPreservesSyllableContrast()
     {
         var input = new float[3 * SampleRate];
         for (var frame = 0; frame < input.Length; frame++)
@@ -86,11 +107,11 @@ public class AudioCompressionFilterTests
         }
 
         var output = await FilterAsync(input, 1);
-        var musicGain = RmsDb(output, 1, 0.5, 1) - RmsDb(input, 1, 0.5, 1);
-        var mixedGain = RmsDb(output, 1, 1.5, 2.5) - RmsDb(input, 1, 1.5, 2.5);
-        Assert.InRange(musicGain - mixedGain, -1, 1);
-        var waveformError = RelativeWaveformError(input.AsSpan(SampleRate, SampleRate), output.AsSpan(SampleRate, SampleRate));
-        Assert.True(waveformError < 0.09, "The gain envelope should preserve the shape of dialogue over music.");
+        // Level the two passages, but retain the rise and fall within a syllable.
+        var bed = RmsDb(output, 1, 0.5, 1);
+        Assert.InRange(RmsDb(output, 1, 1.5, 2.5) - bed, 0, 3);
+        var contrast = RmsDb(output, 1, 2.05, 2.12) - RmsDb(output, 1, 2.22, 2.28);
+        Assert.InRange(contrast, 5, 9);
     }
 
     [Fact(SkipUnless = nameof(HasFfmpeg), Skip = "Set FFMPEG_PATH to run audio signal tests.")]
